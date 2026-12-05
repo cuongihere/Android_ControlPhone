@@ -385,7 +385,7 @@ public sealed partial class DeviceManager : IDisposable
             catch (Exception e) { result = e.Message; }
             finally { healing.TryRemove(xw, out _); }
             bool ok = result == "";
-            ui.BeginInvoke(() => Log?.Invoke(ok ? I18n.T("Đã tự cấp lại quyền ADB cho {0} qua xwdb", serial) : I18n.T("Không tự cấp lại quyền ADB cho {0} qua xwdb: {1}", serial, result), !ok));
+            _ = ui.BeginInvoke(() => Log?.Invoke(ok ? I18n.T("Đã tự cấp lại quyền ADB cho {0} qua xwdb", serial) : I18n.T("Không tự cấp lại quyền ADB cho {0} qua xwdb: {1}", serial, result), !ok));
         });
         return true;
     }
@@ -433,7 +433,7 @@ public sealed partial class DeviceManager : IDisposable
             Dictionary<string, string> found = [];
             try { found = await FindXwdbAsync(want, known!, healing); }
             catch { /* chỉ là tìm thêm */ }
-            ui.BeginInvoke(() =>
+            _ = ui.BeginInvoke(() =>
             {
                 discovering = false;
                 if (found.Count == 0) return;
@@ -606,7 +606,7 @@ public sealed partial class DeviceManager : IDisposable
                 _ = Task.Run(async () =>
                 {
                     var r = await AutoBoot.EnsureAsync(hwId, addr);
-                    if (r.Ok) ui.BeginInvoke(() => { d.AutoBootOk = true; d.Changed(); });
+                    if (r.Ok) _ = ui.BeginInvoke(() => { d.AutoBootOk = true; d.Changed(); });
                 });
             else if (d.AutoBootTarget) d.AutoBootOk = true;
             // chế độ "chỉ nhập từ PC": bàn phím có thể bị đổi khi máy khởi động lại → chọn lại

@@ -20,15 +20,16 @@ $root = Split-Path -Parent $env:CP_LAUNCHER
 Set-Location -LiteralPath $root
 $vendor = Join-Path $root 'vendor'
 $dist = Join-Path $root 'dist'
-$out = Join-Path $dist 'ControlPhone'
-$exe = Join-Path $out 'ControlPhone.exe'
+# Never rename/replace an existing published directory: adb.exe may still be
+# running from it even after the UI closes (Windows keeps those files locked).
+$legacyOut = Join-Path $dist 'ControlPhone'
+$builds = Join-Path $dist 'builds'
+$out = $null
 $projectDir = Join-Path $root 'native\ControlPhone'
 $project = Join-Path $projectDir 'ControlPhone.csproj'
 $setup = Join-Path $root 'tools\setup.js'
-$stamp = Join-Path $out '.portable-build.json'
 $log = Join-Path $vendor 'launcher.log'
 $stage = $null
-$backup = $null
 $mutex = $null
 $locked = $false
 $transcript = $false
@@ -77,14 +78,16 @@ function Get-SourceFingerprint {
     )
     return (Get-TextHash ("portable-build-v1" + [Environment]::NewLine + ($lines -join [Environment]::NewLine)))
 }
-function Test-BuiltApp([string]$Fingerprint) {
-    if (-not (Test-NonemptyFile $exe) -or -not (Test-NonemptyFile $stamp)) { return $false }
+function Test-BuiltApp([string]$BuildDir, [string]$Fingerprint) {
+    $buildExe = Join-Path $BuildDir 'ControlPhone.exe'
+    $stamp = Join-Path $BuildDir '.portable-build.json'
+    if (-not (Test-NonemptyFile $buildExe) -or -not (Test-NonemptyFile $stamp)) { return $false }
     try {
         $m = Get-Content -LiteralPath $stamp -Raw | ConvertFrom-Json
         if ($m.schema -ne 1 -or $m.source -ne $Fingerprint -or @($m.files).Count -lt 10) { return $false }
         foreach ($f in $m.files) {
             if ([IO.Path]::IsPathRooted($f.path) -or $f.path -match '(^|[\\/])\.\.([\\/]|$)') { return $false }
-            $p = Join-Path $out $f.path
+            $p = Join-Path $BuildDir $f.path
             if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $false }
             if ((Get-Item -LiteralPath $p).Length -ne [long]$f.size) { return $false }
         }
@@ -198,15 +201,64 @@ function Ensure-Sdk {
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
     }
 }
+function Find-ReadyBuild([string]$Fingerprint) {
+    $prefix = 'build-' + $Fingerprint.Substring(0,16) + '-'
+    foreach ($candidate in @(Get-ChildItem -LiteralPath $builds -Directory -Filter "$prefix*" |
+        Sort-Object LastWriteTimeUtc -Descending)) {
+        if (Test-BuiltApp $candidate.FullName $Fingerprint) { return $candidate.FullName }
+    }
+    if (Test-BuiltApp $legacyOut $Fingerprint) { return $legacyOut }
+    return $null
+}
 function Test-AppRunning {
+    $repoPrefix = $root.TrimEnd([char]'\',[char]'/') + '\'
     foreach ($proc in @(Get-Process -Name ControlPhone -ErrorAction SilentlyContinue)) {
-        try { if ($proc.Path -eq $exe) { return $true } } catch {}
+        try {
+            $runningPath = $proc.Path
+            if ($runningPath -and $runningPath.StartsWith($repoPrefix, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+        } catch {}
     }
     return $false
 }
+function Get-PersistentDataDir {
+    # Respect explicit overrides. Otherwise keep one stable path for ALL future builds.
+    # The old Store.FindDataDir preferred legacy data/config.json over root data/config.json.
+    # Keep that exact directory when upgrading, including logs and screen-guard backups.
+    # Do not copy or move the old directory (which can contain the running ADB binary).
+    if ($env:CP_DATA_DIR) { return [IO.Path]::GetFullPath($env:CP_DATA_DIR) }
+    $rootData = Join-Path $root 'data'
+    $oldData = Join-Path $legacyOut 'data'
+    $marker = Join-Path $dist '.portable-data-location'
+    if (Test-Path -LiteralPath $marker -PathType Leaf) {
+        $choice = (Get-Content -LiteralPath $marker -Raw).Trim()
+        if ($choice -eq 'legacy') {
+            if (-not (Test-Path -LiteralPath $oldData -PathType Container)) {
+                throw "Existing data directory is missing: $oldData. Restore it before launching."
+            }
+            return $oldData
+        }
+        if ($choice -eq 'root') { return $rootData }
+        throw "Invalid persistent data marker: $marker"
+    }
+    $choice = 'root'
+    if ((Test-Path -LiteralPath (Join-Path $oldData 'config.json') -PathType Leaf) -or
+        ((Test-Path -LiteralPath $oldData -PathType Container) -and
+         -not (Test-Path -LiteralPath (Join-Path $rootData 'config.json') -PathType Leaf))) {
+        $choice = 'legacy'
+    }
+    $selectedData = if ($choice -eq 'legacy') { $oldData } else { $rootData }
+    Ensure-Dir $selectedData
+    Set-Content -LiteralPath $marker -Value $choice -Encoding ASCII
+    return $selectedData
+}
 function Start-ControlPhone {
-    Step 'Opening ControlPhone...'
-    Start-Process -FilePath $exe -WorkingDirectory $out
+    # Versioned binary directories never own mutable app data.
+    $env:CP_DATA_DIR = Get-PersistentDataDir
+    Ensure-Dir $env:CP_DATA_DIR
+    $appExe = Join-Path $out 'ControlPhone.exe'
+    Step "Data: $env:CP_DATA_DIR"
+    Step "Opening $appExe"
+    Start-Process -FilePath $appExe -WorkingDirectory $out
 }
 
 try {
@@ -215,12 +267,14 @@ try {
     $mutex = [Threading.Mutex]::new($false, ('Local\ControlPhoneLauncher-' + (Get-TextHash $root.ToLowerInvariant()).Substring(0,24)))
     try { $locked = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
     if (-not $locked) { Step 'Another launcher is already running.'; exit 0 }
-    if (Test-AppRunning) { Step 'ControlPhone is already running.'; exit 0 }
+    if (Test-AppRunning) { Step 'ControlPhone is already running. Close its window before updating.'; exit 0 }
     Ensure-Dir $vendor
     Ensure-Dir $dist
+    Ensure-Dir $builds
     try { Start-Transcript -Path $log -Append | Out-Null; $transcript = $true } catch {}
     $fingerprint = Get-SourceFingerprint
-    if (Test-BuiltApp $fingerprint) {
+    $out = Find-ReadyBuild $fingerprint
+    if ($out) {
         Step 'Existing build is complete and up to date. No downloads or rebuild.'
         Start-ControlPhone
     } else {
@@ -239,8 +293,10 @@ try {
         $dotnet = Ensure-Sdk
         $env:DOTNET_ROOT = Split-Path -Parent $dotnet
         $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
-        $stage = Join-Path $dist ('.publish-' + [guid]::NewGuid().ToString('N'))
-        Step 'Building Windows portable application...'
+        # Publish straight to a fresh, unique directory. Nothing touches the
+        # running/previous ADB installation or any existing application data.
+        $stage = Join-Path $builds ('build-' + $fingerprint.Substring(0,16) + '-' + [guid]::NewGuid().ToString('N'))
+        Step 'Building Windows portable application in a new version directory...'
         & $dotnet publish $project -c Release -r win-x64 --self-contained true -o $stage
         if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed (exit $LASTEXITCODE)." }
         foreach ($name in @('ControlPhone.exe','ControlPhone.dll','ControlPhone.runtimeconfig.json','ControlPhone.deps.json','coreclr.dll','scrcpy-server','adb\adb.exe','scrcpy\scrcpy.exe','ControlPhoneKeyboard.apk','recovery\cprec-arm64','recovery\cprec-arm')) {
@@ -257,43 +313,18 @@ try {
             })
         }
         $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $stage '.portable-build.json') -Encoding UTF8
-        # Do not touch root data. Preserve portable app data and screenshots on rebuild.
-        if (Test-Path -LiteralPath $out) {
-            foreach ($name in @('data','screenshots')) {
-                $old = Join-Path $out $name
-                if (Test-Path -LiteralPath $old -PathType Container) {
-                    Copy-Item -LiteralPath $old -Destination $stage -Recurse -Force
-                }
-            }
-            $backup = Join-Path $dist ('.previous-' + [guid]::NewGuid().ToString('N'))
-            Move-Item -LiteralPath $out -Destination $backup
-        }
-        try {
-            Move-Item -LiteralPath $stage -Destination $out
-            $stage = $null
-            if (-not (Test-BuiltApp $fingerprint)) { throw 'Published application failed the file manifest check.' }
-        } catch {
-            if ($backup -and (Test-Path -LiteralPath $backup)) {
-                if (Test-Path -LiteralPath $out) {
-                    $failed = Join-Path $dist ('.failed-' + [guid]::NewGuid().ToString('N'))
-                    Move-Item -LiteralPath $out -Destination $failed
-                }
-                Move-Item -LiteralPath $backup -Destination $out
-                $backup = $null
-            }
-            throw
-        }
-        if ($backup -and (Test-Path -LiteralPath $backup)) {
-            try { Remove-Item -LiteralPath $backup -Recurse -Force; $backup = $null }
-            catch { Step "Old build retained at $backup" }
-        }
+        # A valid manifest is the commit point. No directory move and no
+        # deletion of previous builds: a shared ADB server can still own them.
+        if (-not (Test-BuiltApp $stage $fingerprint)) { throw 'Published application failed the file manifest check.' }
+        $out = $stage
+        $stage = $null
         Step 'Portable application is ready.'
         Start-ControlPhone
     }
 } catch {
     Write-Host ("[ERROR] " + $_.Exception.Message) -ForegroundColor Red
     if ($_.ScriptStackTrace) { Write-Host $_.ScriptStackTrace }
-    if ($backup -and (Test-Path -LiteralPath $backup)) { Write-Host "Previous build retained at: $backup" }
+    Write-Host "Existing builds and data were not replaced or deleted."
     $rc = 1
 } finally {
     if ($stage -and (Test-Path -LiteralPath $stage)) {

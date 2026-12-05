@@ -57,3 +57,10 @@ Dành cho Xiaomi/Redmi/POCO hoặc máy chặn điều khiển SDK khi chỉ b�
 - Kiểm tra ở hộp Thông tin: trạng thái màn hình vật lý, Awake/Sleep và giữ máy thức. Nhật ký lỗi: data/logs/screen-guard.log.
 - Kiểm thử parser/policy không cần thiết bị: dotnet run --project native/CoreTest/CoreTest.csproj -c Release -- screenunit.
 - Tùy MIUI/HyperOS hoặc chính sách nguồn, không thể đảm bảo ROM luôn cho tắt riêng panel; ưu tiên giữ kết nối và hiển thị cảnh báo hơn là cố tắt/khóa.
+
+
+## Launcher Windows portable (cập nhật không khóa file)
+
+Chạy CHAY_APP_PORTABLE.bat ở thư mục gốc. App không đổi tên hoặc xóa thư mục build cũ, vì ADB server có thể còn chạy từ đó sau khi đóng giao diện. Khi mã nguồn đổi, publish thẳng vào thư mục riêng dist/builds/build-<fingerprint>-<id>; chỉ mở khi manifest đủ file. Lần chạy sau dùng lại bản đúng fingerprint, không build lại nếu đủ tài nguyên.
+
+Dữ liệu được giữ ở một thư mục cố định (CP_DATA_DIR), ưu tiên data/config.json của bản cũ trong dist/ControlPhone nếu đó là dữ liệu đang dùng, nếu không dùng data/ ở thư mục gốc. Lựa chọn lưu ở dist/.portable-data-location. Không di chuyển, ghi đè hoặc xóa thư mục dữ liệu cũ. Các bản build trước được giữ lại để không làm gián đoạn ADB; chỉ dọn thủ công khi chắc chắn không còn tiến trình dùng chúng và không chứa dữ liệu đang dùng.
