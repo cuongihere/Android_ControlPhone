@@ -994,6 +994,8 @@ public sealed partial class DeviceManager : IDisposable
     void OnThumbEnded(PhoneDevice d, ScrcpySession sess, string reason)
     {
         using var _op = StallWatch.Op("luồng lưới đóng");
+        if (d.Thumb == sess && d.ScreenBlankActive)
+            WriteScreenGuardLog(d, "Control session ended while panel-off requested: " + reason + "\n" + sess.LogText);
         // server kết nối được rồi mới báo "Video encoder ... not found" và thoát → máy không có bộ mã hoá phần mềm: dùng mặc định
         // server chết trong bộ mã hoá vì video_codec_options → bỏ tuỳ chọn cho máy này
         if (d.Thumb == sess && LearnFromFailure(d, sess, reason)) d.RestartDelayMs = 300;

@@ -20,7 +20,7 @@ public static class ScreenWakeGuard
     const string TimeoutKey = "screen_off_timeout";
     const string ReadSettings = "echo \"CP_STAY=$(settings get global stay_on_while_plugged_in)\"; " +
         "echo \"CP_TIMEOUT=$(settings --user current get system screen_off_timeout)\"";
-    public const string PowerCommand = "dumpsys power | grep -E 'mWakefulness=|mStayOn=|mScreenOffTimeoutSetting=|mMaximumScreenOffTimeoutFromDeviceAdmin=|mSleepTimeoutSetting=|mAttentiveTimeoutSetting=|mLastUserActivityTime=|Display Power: state='; " +
+    public const string PowerCommand = "dumpsys power | grep -E 'mWakefulness=|mStayOn=|mScreenOffTimeoutSetting=|mMaximumScreenOffTimeoutFromDeviceAdmin=|mSleepTimeoutSetting=|mAttentiveTimeoutSetting=|displayGroupId=|lastUserActivityTime=|mLastUserActivityTime=|Display Power: state='; " +
         "dumpsys window policy | grep -E 'mKeyguardShowing=|mShowingLockscreen=|isStatusBarKeyguard=|^[[:space:]]*showing='; true";
 
     sealed record Snapshot(string Stay, string Timeout, string AppliedStay, string AppliedTimeout);
@@ -89,27 +89,45 @@ public static class ScreenWakeGuard
 
     public static long? LastUserActivity(string power)
     {
-        // Android versions report this globally or in PowerGroup 0. The first
-        // mLastUserActivityTime is the primary group in the standard dumpsys.
-        var m = Regex.Match(power, @"\bmLastUserActivityTime=(\d+)");
+        // Android 12+ reports activity per display group; older versions use
+        // mLastUserActivityTime. Prefer the primary display group (0).
+        var groups = Regex.Matches(power, @"(?m)^[ \t]*displayGroupId\s*=\s*(\d+)[^\r\n]*");
+        if (groups.Count > 0)
+        {
+            for (int i = 0; i < groups.Count; i++)
+            {
+                if (groups[i].Groups[1].Value != "0") continue;
+                int start = groups[i].Index + groups[i].Length;
+                int end = i + 1 < groups.Count ? groups[i + 1].Index : power.Length;
+                return ReadActivity(power[start..end], "lastUserActivityTime");
+            }
+            return null;
+        }
+        // Ignore unrelated per-user/profile activity records.
+        return ReadActivity(power, "lastUserActivityTime") ?? ReadActivity(power, "mLastUserActivityTime");
+    }
+
+    static long? ReadActivity(string power, string name)
+    {
+        var m = Regex.Match(power, @"(?m)^[ \t]*" + name + @"[ \t]*=[ \t]*(\d+)\b");
         return m.Success && long.TryParse(m.Groups[1].Value, out long v) ? v : null;
     }
 
     public static bool ActivityAdvanced(string before, string after) =>
         LastUserActivity(before) is long a && LastUserActivity(after) is long b && b > a;
 
-    /// <summary>Never attempt to blank a sleeping/locked or policy-restricted device.
-    /// For a prepared session accept either effective stay-on or observed native keep-active.</summary>
-    public static string? UnsafeReason(string power, bool prepared, bool keepActiveVerified = false)
+    /// <summary>Only explicit Android sleep, keyguard, or enforced administrator
+    /// limits justify a fallback. Missing OEM dumpsys fields are diagnostic only.</summary>
+    public static string? UnsafeReason(string power)
     {
-        if (AwakeState(power) != "Awake") return "Android không ở trạng thái Awake.";
+        var state = AwakeState(power);
+        if (state is "Asleep" or "Dozing" or "Dreaming")
+            return "Android đã chuyển sang trạng thái " + state + ".";
         if (KeyguardShowing(power)) return "Android đang hiện màn hình khóa. Mở khóa trực tiếp trên điện thoại.";
         var admin = Regex.Match(power, @"mMaximumScreenOffTimeoutFromDeviceAdmin=(\d+)(?:\s*\(enforced=(true|false)\))?");
         if (admin.Success && admin.Groups[2].Value != "false" &&
             long.TryParse(admin.Groups[1].Value, out long limit) && limit < LongTimeout)
             return "ROM/chính sách quản trị giới hạn thời gian sáng màn hình.";
-        if (prepared && !StayOn(power) && !keepActiveVerified)
-            return "Chưa xác minh được Android nhận tín hiệu giữ thức của scrcpy (keep_active).";
         return null;
     }
 

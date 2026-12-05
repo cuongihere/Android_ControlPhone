@@ -41,18 +41,20 @@ if (args.Contains("hidunit"))
 if (args.Contains("screenunit"))
 {
     const string awake = "mWakefulness=Awake\nmStayOn=true\nmScreenOffTimeoutSetting=2147483647\nmMaximumScreenOffTimeoutFromDeviceAdmin=2147483647 (enforced=false)\nshowing=false";
-    Check(ScreenWakeGuard.UnsafeReason(awake, true) == null, "Allow panel blank when Android stays awake");
-    Check(ScreenWakeGuard.UnsafeReason(awake.Replace("mWakefulness=Awake", "mWakefulness=Asleep"), true) != null, "Reject sleeping Android");
-    Check(ScreenWakeGuard.UnsafeReason(awake.Replace("showing=false", "showing=true"), true) != null, "Do not blank an already locked Android");
+    Check(ScreenWakeGuard.UnsafeReason(awake) == null, "Allow panel blank while awake");
+    Check(ScreenWakeGuard.UnsafeReason(awake.Replace("mWakefulness=Awake", "mWakefulness=Asleep")) != null, "Recover from actual sleep");
+    Check(ScreenWakeGuard.UnsafeReason(awake.Replace("showing=false", "showing=true")) != null, "Respect an existing keyguard");
     var unplugged = awake.Replace("mStayOn=true", "mStayOn=false").Replace("mScreenOffTimeoutSetting=2147483647", "mScreenOffTimeoutSetting=30000");
-    Check(ScreenWakeGuard.UnsafeReason(unplugged, true, keepActiveVerified: true) == null, "Normal ROM timeout is valid with confirmed keep-active");
-    Check(ScreenWakeGuard.UnsafeReason(unplugged, true) != null, "Reject unverified keep-active when unplugged");
-    Check(ScreenWakeGuard.UnsafeReason(awake.Replace("mScreenOffTimeoutSetting=2147483647", "mScreenOffTimeoutSetting=30000"), true) == null, "Effective stay-on does not require a special timeout");
-    Check(ScreenWakeGuard.ActivityAdvanced("mLastUserActivityTime=1000 (4000 ms ago)", "mLastUserActivityTime=5000 (500 ms ago)"), "Observe keep-active timestamp advancement");
-    Check(!ScreenWakeGuard.ActivityAdvanced("mLastUserActivityTime=1000", "mLastUserActivityTime=1000") && !ScreenWakeGuard.ActivityAdvanced("", ""), "Do not treat unverified or stale activity as success");
+    Check(ScreenWakeGuard.UnsafeReason(unplugged) == null, "Normal Xiaomi timeout must not block panel-off");
+    Check(ScreenWakeGuard.UnsafeReason("") == null, "Missing OEM diagnostics must not block panel-off");
+    Check(ScreenWakeGuard.ActivityAdvanced("mLastUserActivityTime=1000 (4000 ms ago)", "mLastUserActivityTime=5000 (500 ms ago)"), "Legacy activity field");
+    Check(ScreenWakeGuard.LastUserActivity("displayGroupId=0\nlastUserActivityTime=1234 (200 ms ago)\ndisplayGroupId=1\nlastUserActivityTime=9999") == 1234, "Android 12+ primary group activity field");
+    Check(ScreenWakeGuard.LastUserActivity("mUserId=10 mLastUserActivityTime=9999") == null, "Ignore profile-only activity");
+    Check(ScreenWakeGuard.LastUserActivity("displayGroupId=1\nlastUserActivityTime=9999") == null, "Ignore secondary display group");
+    Check(!ScreenWakeGuard.ActivityAdvanced("", ""), "Missing timestamp remains unknown, not an error");
     var keepArgs = ControlPhone.Scrcpy.ScrcpySession.BuildArgs(new ControlPhone.Scrcpy.ScrcpyOptions { KeepActive = true }, "12345678", "some.hardware.encoder", null).Args;
     Check(keepArgs.Contains("keep_active=true") && !keepArgs.Contains("stay_awake=true"), "Native keep-active protocol flag without settings change");
-    Check(ScreenWakeGuard.UnsafeReason(awake.Replace("2147483647 (enforced=false)", "30000 (enforced=true)"), true) != null, "Respect managed device timeout");
+    Check(ScreenWakeGuard.UnsafeReason(awake.Replace("2147483647 (enforced=false)", "30000 (enforced=true)")) != null, "Respect managed device timeout");
     Check(ScreenWakeGuard.ParseSettings("CP_STAY=0\r\nCP_TIMEOUT=30000\r\n") == ("0", "30000"), "Parse settings readback");
     Check(ScreenWakeGuard.ParseSettings("CP_STAY=null\nCP_TIMEOUT=null\n") == ("null", "null"), "Preserve absent settings for restoration");
     Check(ScreenWakeGuard.PanelState("Display Power: state=OFF") == "OFF" && ScreenWakeGuard.AwakeState(awake) == "Awake", "Panel off and OS awake are distinct");

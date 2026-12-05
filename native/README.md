@@ -48,13 +48,13 @@ Dành cho Xiaomi/Redmi/POCO hoặc máy chặn điều khiển SDK khi chỉ b�
 - Kiểm thử gói tin không cần điện thoại: sau khi chuẩn bị vendor/scrcpy, chạy từ thư mục gốc: dotnet run --project native/CoreTest/CoreTest.csproj -c Release -- hidunit.
 
 
-## Tắt panel nhưng giữ Android thức (2.2.8)
+## Tắt panel nhưng giữ Android thức (2.2.9)
 
-- Sử dụng **keep_active=true** của scrcpy 5.0 trên phiên điều khiển chính (cả USB/Wi-Fi, kể cả phiên chỉ điều khiển khi ẩn lưới). Server báo userActivity cho Android mỗi 4 giây, không cần đặt screen_off_timeout cực lớn, không sửa stay_on_while_plugged_in, không cần root hay đổi bảo mật. Giữ thiết bị thức trong khi phiên chính chạy.
-- Nếu Android đang Awake, không hiện khóa và không có giới hạn quản trị, app chấp nhận mStayOn=true hoặc xác minh thời điểm userActivity tăng sau một chu kỳ scrcpy. Chỉ sau đó mới yêu cầu SET_DISPLAY_POWER(false). Không dùng POWER/SLEEP để tắt panel, không tự mở khóa.
-- Sau yêu cầu blank, kiểm tra lại Awake/Keyguard; trong chu kỳ thông tin 20 giây kiểm tra tín hiệu userActivity tiếp tục hoặc stay-on đang có hiệu lực. Nếu ROM không hỗ trợ hoặc không xác minh được, yêu cầu bật panel và báo rõ. Nhật ký ghi timestamp và đầu ra power/server tại data/logs/screen-guard.log.
-- Bản sao thiết lập nguồn từ 2.2.7 trong data/screen-guard/ được khôi phục có điều kiện nếu còn khớp giá trị app từng đặt. Bản mới không tạo thêm lease cài đặt nguồn.
-- Kiểm thử không cần điện thoại: dotnet run --project native/CoreTest/CoreTest.csproj -c Release -- screenunit. Cần thử thực tế MIUI/HyperOS; không đảm bảo mọi ROM hỗ trợ riêng panel off.
+- Khôi phục hành vi ban đầu: sau khi phiên điều khiển chính sẵn sàng khoảng 600 ms, tự gửi SET_DISPLAY_POWER(false) nếu bật tùy chọn tắt màn hình. Không chờ xác minh timestamp keep_active trước khi gửi. Không dùng POWER/SLEEP để tắt panel.
+- keep_active=true của scrcpy 5.0 chạy song song trên phiên chính (USB/Wi-Fi); không ép thời gian chờ hoặc sửa thiết lập khóa, không tự mở khóa.
+- Các trường dumpsys khác nhau giữa phiên bản Android/ROM (mLastUserActivityTime hoặc lastUserActivityTime theo displayGroupId). Timestamp chỉ để chẩn đoán; thiếu hoặc không tăng không phải điều kiện bật lại màn hình. Kiểm tra sau lệnh và định kỳ 20 giây; chỉ bật panel và cảnh báo khi Android báo ngủ, khóa hoặc có giới hạn quản trị rõ ràng.
+- Nhật ký data/logs/screen-guard.log ghi lệnh panel-off, kết quả dumpsys, log scrcpy và lý do luồng điều khiển đóng. Bản sao thiết lập từ 2.2.7 vẫn được khôi phục có điều kiện.
+- Kiểm thử parser/policy: dotnet run --project native/CoreTest/CoreTest.csproj -c Release -- screenunit. Cần kiểm thử trên thiết bị thật sau thời gian không thao tác; keep_active phụ thuộc ROM.
 
 ## Launcher Windows portable (cập nhật không khóa file)
 
