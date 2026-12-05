@@ -48,16 +48,13 @@ Dành cho Xiaomi/Redmi/POCO hoặc máy chặn điều khiển SDK khi chỉ b�
 - Kiểm thử gói tin không cần điện thoại: sau khi chuẩn bị vendor/scrcpy, chạy từ thư mục gốc: dotnet run --project native/CoreTest/CoreTest.csproj -c Release -- hidunit.
 
 
-## Tắt panel nhưng giữ Android thức (2.2.7)
+## Tắt panel nhưng giữ Android thức (2.2.8)
 
-- Khi bật tùy chọn tự tắt màn hình thật hoặc bấm nút tắt panel, ControlPhone sao lưu và kiểm tra hai thiết lập nguồn của Android trước: stay_on_while_plugged_in (AC/USB/Wireless) và screen_off_timeout (thời gian chờ dài trong phiên, cả USB lẫn Wi-Fi). Chỉ sau khi đọc lại thành công và Android báo Awake mới gửi SET_DISPLAY_POWER(false) trên scrcpy.
-- Không gửi POWER/SLEEP để tắt panel. Không đổi PIN, mật khẩu, khóa màn hình hay chính sách quản trị thiết bị. Nếu Android đã khóa, cần mở khóa hợp lệ trước.
-- Nếu ROM không áp dụng thiết lập, báo ngủ/khóa sau khi tắt panel hoặc không duy trì Awake, app yêu cầu bật lại panel và tạm ngừng tự blank máy đó; người dùng có thể thử lại bằng nút tắt panel. Có kiểm tra ngay sau lệnh và trong chu kỳ đọc thông tin máy (20 giây).
-- Lưu bản sao tại data/screen-guard/ theo từng điện thoại (không đưa lên Git). Khôi phục các thiết lập còn thuộc quyền phiên khi bật lại panel/thoát app; máy đã mất ADB thì giữ bản sao để khôi phục khi kết nối lại và không yêu cầu blank. Nếu tiếp tục blank, dùng lại bản sao ban đầu, không ghi đè. Không thay đổi cài đặt khác.
-- Kiểm tra ở hộp Thông tin: trạng thái màn hình vật lý, Awake/Sleep và giữ máy thức. Nhật ký lỗi: data/logs/screen-guard.log.
-- Kiểm thử parser/policy không cần thiết bị: dotnet run --project native/CoreTest/CoreTest.csproj -c Release -- screenunit.
-- Tùy MIUI/HyperOS hoặc chính sách nguồn, không thể đảm bảo ROM luôn cho tắt riêng panel; ưu tiên giữ kết nối và hiển thị cảnh báo hơn là cố tắt/khóa.
-
+- Sử dụng **keep_active=true** của scrcpy 5.0 trên phiên điều khiển chính (cả USB/Wi-Fi, kể cả phiên chỉ điều khiển khi ẩn lưới). Server báo userActivity cho Android mỗi 4 giây, không cần đặt screen_off_timeout cực lớn, không sửa stay_on_while_plugged_in, không cần root hay đổi bảo mật. Giữ thiết bị thức trong khi phiên chính chạy.
+- Nếu Android đang Awake, không hiện khóa và không có giới hạn quản trị, app chấp nhận mStayOn=true hoặc xác minh thời điểm userActivity tăng sau một chu kỳ scrcpy. Chỉ sau đó mới yêu cầu SET_DISPLAY_POWER(false). Không dùng POWER/SLEEP để tắt panel, không tự mở khóa.
+- Sau yêu cầu blank, kiểm tra lại Awake/Keyguard; trong chu kỳ thông tin 20 giây kiểm tra tín hiệu userActivity tiếp tục hoặc stay-on đang có hiệu lực. Nếu ROM không hỗ trợ hoặc không xác minh được, yêu cầu bật panel và báo rõ. Nhật ký ghi timestamp và đầu ra power/server tại data/logs/screen-guard.log.
+- Bản sao thiết lập nguồn từ 2.2.7 trong data/screen-guard/ được khôi phục có điều kiện nếu còn khớp giá trị app từng đặt. Bản mới không tạo thêm lease cài đặt nguồn.
+- Kiểm thử không cần điện thoại: dotnet run --project native/CoreTest/CoreTest.csproj -c Release -- screenunit. Cần thử thực tế MIUI/HyperOS; không đảm bảo mọi ROM hỗ trợ riêng panel off.
 
 ## Launcher Windows portable (cập nhật không khóa file)
 

@@ -15,6 +15,8 @@ public sealed class ScrcpyOptions
     public int MaxFps { get; init; } = 15;
     public bool PowerOn { get; init; } = true;
     public bool StayAwake { get; init; }
+    /// <summary>scrcpy 5.0 native userActivity every 4s; no timeout/lock settings are written.</summary>
+    public bool KeepActive { get; init; }
     /// <summary>false = phiên "chỉ điều khiển" (không mã hoá/gửi hình): máy tạm dừng xem / đang phóng to.</summary>
     public bool Video { get; init; } = true;
     /// <summary>Bộ mã hoá trên điện thoại do người gọi chỉ định (null = tự chọn, xem <see cref="PreferHardware"/>).</summary>
@@ -52,6 +54,7 @@ public sealed class ScrcpySession : IDisposable
     public bool Running { get; private set; }
     public bool Closed { get; private set; }
     public long BytesReceived, PacketsReceived, KeepAlives;
+    public volatile bool KeepActiveFailed;
     /// <summary>Mốc thời gian (µs, tính từ khung đầu tiên) của gói video vừa nhận — để đo độ trễ / giật của luồng.</summary>
     public long LastPtsUs;
 
@@ -172,6 +175,7 @@ public sealed class ScrcpySession : IDisposable
             a.AddRange(["tunnel_forward=true", "clipboard_autosync=false"]);
             if (!o.PowerOn) a.Add("power_on=false");
             if (o.StayAwake) a.Add("stay_awake=true");
+            if (o.KeepActive) a.Add("keep_active=true");
             if (logLevel) a.Add("log_level=info");
             if (codecOpts.Count > 0) a.Add("video_codec_options=" + string.Join(',', codecOpts));
             return a;
@@ -292,6 +296,8 @@ public sealed class ScrcpySession : IDisposable
             string? line;
             while ((line = r.ReadLine()) != null)
             {
+                if (Options.KeepActive && (line.Contains("Keep active error", StringComparison.OrdinalIgnoreCase) ||
+                    line.Contains("PowerManager.userActivity", StringComparison.Ordinal))) KeepActiveFailed = true;
                 lock (logTail) { logTail.Enqueue(line); while (logTail.Count > 30) logTail.Dequeue(); }
             }
         }

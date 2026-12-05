@@ -74,6 +74,7 @@ public sealed partial class DeviceManager
         if (d.ActiveAddr != sess.Addr) return;
         d.ScreenBlankSuppressed = true;
         d.ScreenBlankActive = false;
+        d.ScreenLastActivity = null;
         if (d.ControlSession is { Running: true } current)
             current.Send(ControlMessages.DisplayPower(true));
         ScreenNote(d, "Giữ màn hình thật bật: " + reason, true);
@@ -92,6 +93,7 @@ public sealed partial class DeviceManager
                 if (forceOn || d.ScreenBlankActive)
                     sess.Send(ControlMessages.DisplayPower(true));
                 d.ScreenBlankActive = false;
+                d.ScreenLastActivity = null;
                 d.ScreenGuardStatus = d.ScreenBlankSuppressed ? d.ScreenGuardStatus : "";
                 d.Changed();
                 await RestoreGuardAsync(d, id, sess.Addr);
@@ -103,15 +105,37 @@ public sealed partial class DeviceManager
                 // before blanking again, and keep the same device-level settings backup.
                 await Task.Delay(600);
                 if (!IsCurrentScreenSession(d, sess) || !WantsBlank(d)) return;
-                await ScreenWakeGuard.PrepareAsync(id, sess.Addr);
+                // Restore a leftover 2.2.7 lease, if any. The new native keep_active
+                // requires no settings writes, so a Xiaomi-clamped timeout is not a failure.
+                await RestoreGuardAsync(d, id, sess.Addr);
                 if (!IsCurrentScreenSession(d, sess) || !WantsBlank(d)) return;
                 string power = await ScreenWakeGuard.ReadPowerAsync(sess.Addr);
                 if (!IsCurrentScreenSession(d, sess) || !WantsBlank(d)) return;
-                if (ScreenWakeGuard.UnsafeReason(power, prepared: true) is { } reason)
+                if (ScreenWakeGuard.UnsafeReason(power, prepared: false) is { } earlyReason)
                 {
+                    await RejectBlankAsync(d, sess, id, earlyReason);
+                    return;
+                }
+                bool activeVerified = false;
+                if (!ScreenWakeGuard.StayOn(power) && sess.Options.KeepActive && !sess.KeepActiveFailed)
+                {
+                    // Upstream calls userActivity every 4s. Observe an actual increase,
+                    // rather than assume Android accepted the call or a settings write.
+                    string before = power;
+                    await Task.Delay(4600);
+                    if (!IsCurrentScreenSession(d, sess) || !WantsBlank(d)) return;
+                    power = await ScreenWakeGuard.ReadPowerAsync(sess.Addr);
+                    if (!IsCurrentScreenSession(d, sess) || !WantsBlank(d)) return;
+                    activeVerified = !sess.KeepActiveFailed && ScreenWakeGuard.ActivityAdvanced(before, power);
+                    WriteScreenGuardLog(d, $"keep_active probe: before={ScreenWakeGuard.LastUserActivity(before)}, after={ScreenWakeGuard.LastUserActivity(power)}, stayOn={ScreenWakeGuard.StayOn(power)}, error={sess.KeepActiveFailed}");
+                }
+                if (ScreenWakeGuard.UnsafeReason(power, prepared: true, keepActiveVerified: activeVerified) is { } reason)
+                {
+                    WriteScreenGuardLog(d, power + "\n" + sess.LogText);
                     await RejectBlankAsync(d, sess, id, reason);
                     return;
                 }
+                d.ScreenLastActivity = ScreenWakeGuard.LastUserActivity(power);
                 // Only panel power; never send KEYCODE_POWER or KEYCODE_SLEEP here.
                 if (!sess.Send(ControlMessages.DisplayPower(false)))
                     throw new IOException("Luồng điều khiển chưa sẵn sàng.");
@@ -121,13 +145,16 @@ public sealed partial class DeviceManager
                 if (!IsCurrentScreenSession(d, sess) || !WantsBlank(d)) return;
                 power = await ScreenWakeGuard.ReadPowerAsync(sess.Addr);
                 if (!IsCurrentScreenSession(d, sess) || !WantsBlank(d)) return;
-                if (ScreenWakeGuard.UnsafeReason(power, prepared: true) is { } unsafeAfter)
+                if (ScreenWakeGuard.UnsafeReason(power, prepared: true,
+                    keepActiveVerified: activeVerified && !sess.KeepActiveFailed) is { } unsafeAfter)
                 {
                     await RejectBlankAsync(d, sess, id, unsafeAfter);
                     return;
                 }
                 d.DeviceAwake = true;
-                d.ScreenGuardStatus = "Đã giữ Android thức (panel điều khiển riêng).";
+                d.ScreenLastActivity = ScreenWakeGuard.LastUserActivity(power) ?? d.ScreenLastActivity;
+                d.ScreenGuardStatus = "Android Awake — giữ thức bằng scrcpy keep_active / stay-on.";
+                WriteScreenGuardLog(d, $"Panel-off request: awake={ScreenWakeGuard.AwakeState(power)}, stayOn={ScreenWakeGuard.StayOn(power)}, activity={d.ScreenLastActivity}");
                 d.Changed();
             }
             catch (Exception e)
@@ -143,7 +170,15 @@ public sealed partial class DeviceManager
     {
         if (screenShutdown || !d.ScreenBlankActive || d.ActiveAddr != addr ||
             d.ScreenGate.CurrentCount == 0 || d.ScreenBlankSuppressed || !WantsBlank(d)) return;
-        if (ScreenWakeGuard.UnsafeReason(power, prepared: true) is not { } reason) return;
+        var sessNow = d.ControlSession;
+        var current = ScreenWakeGuard.LastUserActivity(power);
+        bool active = sessNow is { Running: true, Options.KeepActive: true, KeepActiveFailed: false } &&
+            d.ScreenLastActivity is long prev && current is long next && next > prev;
+        // When stay-on was initially active but charging stopped, require evidence of
+        // the keep-active thread as well. No synthetic touches or lock-screen bypass.
+        d.ScreenLastActivity = current;
+        if (ScreenWakeGuard.UnsafeReason(power, prepared: true, keepActiveVerified: active) is not { } reason) return;
+        WriteScreenGuardLog(d, power + "\n" + (sessNow?.LogText ?? ""));
         d.ScreenBlankSuppressed = true;
         ScreenNote(d, "ROM không giữ được Android thức. Bật lại panel: " + reason, true);
         if (d.ControlSession is { Running: true } sess)

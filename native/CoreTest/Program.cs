@@ -44,8 +44,14 @@ if (args.Contains("screenunit"))
     Check(ScreenWakeGuard.UnsafeReason(awake, true) == null, "Allow panel blank when Android stays awake");
     Check(ScreenWakeGuard.UnsafeReason(awake.Replace("mWakefulness=Awake", "mWakefulness=Asleep"), true) != null, "Reject sleeping Android");
     Check(ScreenWakeGuard.UnsafeReason(awake.Replace("showing=false", "showing=true"), true) != null, "Do not blank an already locked Android");
-    Check(ScreenWakeGuard.UnsafeReason(awake.Replace("mStayOn=true", "mStayOn=false"), true) == null, "Unplugged Wi-Fi uses long timeout");
-    Check(ScreenWakeGuard.UnsafeReason(awake.Replace("mStayOn=true", "mStayOn=false").Replace("mScreenOffTimeoutSetting=2147483647", "mScreenOffTimeoutSetting=30000"), true) != null, "Reject a ROM-clamped timeout when unplugged");
+    var unplugged = awake.Replace("mStayOn=true", "mStayOn=false").Replace("mScreenOffTimeoutSetting=2147483647", "mScreenOffTimeoutSetting=30000");
+    Check(ScreenWakeGuard.UnsafeReason(unplugged, true, keepActiveVerified: true) == null, "Normal ROM timeout is valid with confirmed keep-active");
+    Check(ScreenWakeGuard.UnsafeReason(unplugged, true) != null, "Reject unverified keep-active when unplugged");
+    Check(ScreenWakeGuard.UnsafeReason(awake.Replace("mScreenOffTimeoutSetting=2147483647", "mScreenOffTimeoutSetting=30000"), true) == null, "Effective stay-on does not require a special timeout");
+    Check(ScreenWakeGuard.ActivityAdvanced("mLastUserActivityTime=1000 (4000 ms ago)", "mLastUserActivityTime=5000 (500 ms ago)"), "Observe keep-active timestamp advancement");
+    Check(!ScreenWakeGuard.ActivityAdvanced("mLastUserActivityTime=1000", "mLastUserActivityTime=1000") && !ScreenWakeGuard.ActivityAdvanced("", ""), "Do not treat unverified or stale activity as success");
+    var keepArgs = ControlPhone.Scrcpy.ScrcpySession.BuildArgs(new ControlPhone.Scrcpy.ScrcpyOptions { KeepActive = true }, "12345678", "some.hardware.encoder", null).Args;
+    Check(keepArgs.Contains("keep_active=true") && !keepArgs.Contains("stay_awake=true"), "Native keep-active protocol flag without settings change");
     Check(ScreenWakeGuard.UnsafeReason(awake.Replace("2147483647 (enforced=false)", "30000 (enforced=true)"), true) != null, "Respect managed device timeout");
     Check(ScreenWakeGuard.ParseSettings("CP_STAY=0\r\nCP_TIMEOUT=30000\r\n") == ("0", "30000"), "Parse settings readback");
     Check(ScreenWakeGuard.ParseSettings("CP_STAY=null\nCP_TIMEOUT=null\n") == ("null", "null"), "Preserve absent settings for restoration");

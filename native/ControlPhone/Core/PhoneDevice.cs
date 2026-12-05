@@ -39,6 +39,7 @@ public sealed class PhoneDevice : INotifyPropertyChanged
     public string ScreenGuardStatus { get; internal set; } = "";
     internal bool? ScreenBlankRequested;
     internal bool ScreenBlankActive, ScreenBlankSuppressed;
+    internal long? ScreenLastActivity;
     internal readonly SemaphoreSlim ScreenGate = new(1, 1);
     internal Action<bool>? RequestDisplayPower;
     /// <summary>Note 9 LineageOS 20: cần file autoboot (không có thì máy tắt khi cắm cáp sẽ kẹt ở màn hình sạc).</summary>

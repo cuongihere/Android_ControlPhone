@@ -814,9 +814,9 @@ public sealed partial class DeviceManager : IDisposable
         {
             // KHÔNG dùng stay_awake của scrcpy: nó bắt bước dọn dẹp (CleanUp) của server đọc/ghi cài đặt qua API ẩn — ngay sau
             // khi máy khởi động lại API đó chưa sẵn sàng → server chết (NullPointerException) → máy vừa reboot không vào được.
-            // ScreenWakeGuard quản lý hai thiết lập giữ thức theo thiết bị, không theo từng phiên hình.
+            // Use scrcpy 5.0 keep_active on the primary control session only; never force Android timeout settings.
             MaxSize = s.ThumbMaxSize, BitRate = s.ThumbBitRate, MaxFps = s.ThumbFps, PowerOn = s.PowerOnConnect,
-            StayAwake = false, Video = ThumbWantsVideo(d), Encoder = GridEncoder(d), PreferHardware = PreferHw(d), CodecOptions = !d.NoCodecOptions,
+            StayAwake = false, KeepActive = true, Video = ThumbWantsVideo(d), Encoder = GridEncoder(d), PreferHardware = PreferHw(d), CodecOptions = !d.NoCodecOptions,
         };
     }
 
