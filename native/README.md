@@ -34,3 +34,15 @@ Cần thư mục `vendor/scrcpy-win64-v5.0` (chạy `npm run setup` ở thư m�
 ```bash
 dotnet publish native/ControlPhone/ControlPhone.csproj -c Release -r win-x64 --self-contained true -o dist/ControlPhone-v2-win64
 ```
+
+
+## UHID — chuột và bàn phím vật lý (2.2.6)
+
+Dành cho Xiaomi/Redmi/POCO hoặc máy chặn điều khiển SDK khi chỉ bật USB debugging thông thường.
+- Chọn một hoặc nhiều máy, bấm **HID/SDK** trên thanh thao tác (hoặc menu chuột phải / màn hình lớn), chọn **UHID**. Lưu riêng theo từng máy trong data/config.json.
+- Click màn hình một máy UHID để giữ chuột PC; cú click đầu chỉ bắt đầu điều khiển. Con trỏ thật xuất hiện trên điện thoại. Chuột trái/phải/giữa, cuộn, kéo, phím vật lý, Ctrl+C/V được gửi trên socket điều khiển scrcpy đang có. **Esc** trả chuột về Windows, **F3** thoát và đổi đồng bộ.
+- Nhóm phải cùng chế độ SDK hoặc UHID. Không đồng bộ chuột tương đối với cảm ứng tuyệt đối trong một nhóm; chọn cùng chế độ hoặc tắt sync.
+- Không cần khởi chạy scrcpy.exe riêng. UHID qua ADB USB hoặc Wi-Fi, không dùng AOA. Tuỳ kernel/ROM Android có hỗ trợ /dev/uhid hay không; không đảm bảo mọi Xiaomi. Nếu thất bại xem data/logs/uhid.log, chuyển lại SDK nếu cần.
+- Chọn layout bàn phím vật lý trong Android cho đúng với PC. Trong UHID, ưu tiên thao tác trực tiếp và Ctrl+V khi đang giữ chuột; các nút SDK (Home/Back/Power, gửi văn bản ngoài capture...) không được thay thế hoàn toàn bằng HID.
+- Mỗi capture tạo và huỷ hai thiết bị HID trên chính control socket; khi mất focus, mất phiên, đổi chế độ hoặc thoát app, gửi trạng thái nhả phím/chuột rồi huỷ. Nếu hai con trỏ Android bắt đầu ở vị trí khác nhau hoặc có gia tốc khác nhau, thao tác tương đối có thể lệch — căn chỉnh trước khi đồng bộ.
+- Kiểm thử gói tin không cần điện thoại: sau khi chuẩn bị vendor/scrcpy, chạy từ thư mục gốc: dotnet run --project native/CoreTest/CoreTest.csproj -c Release -- hidunit.

@@ -7,6 +7,36 @@ using ControlPhone.Core;
 int pass = 0, fail = 0;
 void Check(bool ok, string name, string detail = "") { Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {name}{(detail != "" ? "  — " + detail : "")}"); if (ok) pass++; else fail++; }
 
+// UHID packet and keyboard-state unit tests: no ADB or connected phone required.
+if (args.Contains("hidunit"))
+{
+    var keyboard = ControlPhone.Scrcpy.HidPackets.CreateKeyboard();
+    var mouse = ControlPhone.Scrcpy.HidPackets.CreateMouse();
+    bool CreateValid(byte[] b, int id)
+    {
+        int n = b[7], at = 8 + n;
+        return b[0] == 12 && b[1] == 0 && b[2] == id &&
+            b.Length == at + 2 + (b[at] << 8 | b[at + 1]);
+    }
+    Check(CreateValid(keyboard, 1) && CreateValid(mouse, 2), "UHID_CREATE layout and descriptor sizes");
+    Check(ControlPhone.Scrcpy.HidPackets.Mouse(1, -7, 6, -1).SequenceEqual(
+        new byte[] {13,0,2,0,5,1,249,6,255,0}), "Relative mouse signed-byte report");
+    Check(ControlPhone.Scrcpy.HidPackets.Destroy(2).SequenceEqual(new byte[] {14,0,2}), "UHID_DESTROY layout");
+    var state = new ControlPhone.Scrcpy.HidKeyboardState();
+    var ctrl = state.Change(0xe0, true);
+    var a = state.Change(4, true);
+    Check(ctrl != null && ctrl[5] == 1 && a != null && a[5] == 1 && a[7] == 4, "Keyboard modifier and pressed key");
+    Check(state.Change(4, true) == null, "No duplicate keydown for Android auto-repeat");
+    var up = state.Change(4, false);
+    var allUp = state.Change(0xe0, false);
+    Check(up != null && up[5] == 1 && up[7] == 0 && allUp != null && allUp.Skip(5).All(x => x == 0), "Release reports");
+    Check(ControlPhone.Scrcpy.HidPackets.Usage(System.Windows.Input.Key.A) == 4 &&
+        ControlPhone.Scrcpy.HidPackets.Usage(System.Windows.Input.Key.D0) == 0x27 &&
+        ControlPhone.Scrcpy.HidPackets.Usage(System.Windows.Input.Key.RightCtrl) == 0xe4, "WPF USB usage mapping");
+    Console.WriteLine($"{pass} passed, {fail} failed");
+    return fail == 0 ? 0 : 1;
+}
+
 var tmp = Path.Combine(Path.GetTempPath(), "cp-coretest");
 Directory.CreateDirectory(tmp);
 // KHÔNG BAO GIỜ dùng dữ liệu thật của người dùng: chép data/*.json sang thư mục tạm và trỏ Store vào đó

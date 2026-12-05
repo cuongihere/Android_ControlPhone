@@ -36,6 +36,7 @@ public partial class MainWindow
 
     void InitInput()
     {
+        InitHidInput();
         GridArea.PreviewMouseDown += GridMouseDown;
         GridArea.PreviewMouseMove += GridMouseMove;
         GridArea.PreviewMouseUp += GridMouseUp;
@@ -82,6 +83,12 @@ public partial class MainWindow
             if (!selected.Contains(d.Id)) SelectOnly(d.Id);
             if (!d.IsOnline) return;
             var targets = TargetsFor(d);
+            if (d.UseHid)
+            {
+                if (e.ChangedButton == MouseButton.Left) BeginHidCapture(d, tile.ScreenArea);
+                return;
+            }
+            if (!CheckSdkGroup(targets)) return;
             if (e.ChangedButton == MouseButton.Middle) { PhoneControl.Act(targets, "home"); return; }
             if (e.ChangedButton == MouseButton.XButton1) { PhoneControl.Act(targets, "back"); return; }
             if (e.ChangedButton != MouseButton.Left) return;
@@ -182,7 +189,8 @@ public partial class MainWindow
         e.Handled = true;
         var p = tile.Norm(e.GetPosition(tile.ScreenArea));
         float v = Math.Clamp(e.Delta / 120f, -16, 16);
-        foreach (var x in TargetsFor(d)) x.ControlSession?.Scroll(p.X, p.Y, 0, v);
+        var targets = TargetsFor(d);
+        if (CheckSdkGroup(targets)) foreach (var x in targets) x.ControlSession?.Scroll(p.X, p.Y, 0, v);
     }
 
     // ---------------- chạm (dùng chung lưới + màn hình lớn) ----------------
@@ -324,6 +332,7 @@ public partial class MainWindow
     void OnKeyDown(object sender, KeyEventArgs e)
     {
         using var _op = StallWatch.Op("bàn phím");
+        if (HandleHidKey(e, true)) return;
         if (InTextField()) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var mods = Keyboard.Modifiers;
@@ -338,7 +347,7 @@ public partial class MainWindow
         // Esc luôn đóng màn hình phóng to; nút Quay lại của điện thoại = chuột phải / nút bên phải
         if (key == Key.Escape && viewerId != null && single == null) { e.Handled = true; CloseViewer(); return; }
         var kd = KeyboardTarget();
-        if (kd is { IsOnline: true })
+        if (kd is { IsOnline: true, UseHid: false })
         {
             if (mods == ModifierKeys.Control && key == Key.C) { e.Handled = true; PhoneControl.Act([kd], "copy"); return; }
             if (key is not (Key.F3 or Key.F5 or Key.F11 or Key.F12))
@@ -348,7 +357,7 @@ public partial class MainWindow
                 {
                     e.Handled = true;
                     FlushText();
-                    foreach (var d in TargetsFor(kd)) d.ControlSession?.Send(ControlMessages.Keycode(0, code, 0, Meta()));
+                    foreach (var d in TargetsFor(kd).Where(x => !x.UseHid)) d.ControlSession?.Send(ControlMessages.Keycode(0, code, 0, Meta()));
                     return;
                 }
             }
@@ -361,13 +370,14 @@ public partial class MainWindow
 
     void OnKeyUp(object sender, KeyEventArgs e)
     {
+        if (HandleHidKey(e, false)) return;
         if (InTextField()) return;
         var kd = KeyboardTarget();
-        if (kd is not { IsOnline: true }) return;
+        if (kd is not { IsOnline: true, UseHid: false }) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (Keyboard.Modifiers == ModifierKeys.Control && key is Key.V or Key.C) return;
         int code = AndroidKeycode(key);
-        if (code != 0) { e.Handled = true; foreach (var d in TargetsFor(kd)) d.ControlSession?.Send(ControlMessages.Keycode(1, code, 0, Meta())); }
+        if (code != 0) { e.Handled = true; foreach (var d in TargetsFor(kd).Where(x => !x.UseHid)) d.ControlSession?.Send(ControlMessages.Keycode(1, code, 0, Meta())); }
     }
 
     // chữ (kể cả tiếng Việt từ bộ gõ): gom 25 ms rồi gửi một lần
@@ -377,12 +387,13 @@ public partial class MainWindow
 
     void OnTextInput(object sender, TextCompositionEventArgs e)
     {
+        if (hidCapture != null) { e.Handled = true; return; }
         if (InTextField() || string.IsNullOrEmpty(e.Text) || e.Text.Any(char.IsControl)) return;
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) return;
         var kd = KeyboardTarget();
-        if (kd is not { IsOnline: true }) return;
+        if (kd is not { IsOnline: true, UseHid: false }) return;
         e.Handled = true;
-        var targets = TargetsFor(kd);
+        var targets = TargetsFor(kd).Where(x => !x.UseHid).ToList();
         if (textTargets != null && !textTargets.SequenceEqual(targets)) FlushText();
         textTargets = targets;
         textBuf += e.Text;
@@ -412,6 +423,7 @@ public partial class MainWindow
     void PasteToPhones(List<PhoneDevice> targets, string text, bool enter = false)
     {
         if (string.IsNullOrEmpty(text)) { Ui.Toast("Clipboard máy tính đang trống (chỉ dán được văn bản)", "err"); return; }
+        if (!CheckSdkGroup(targets)) { Ui.Toast("UHID: click màn hình để giữ chuột rồi dùng Ctrl+V (clipboard).", "err", 4500); return; }
         FlushText();
         foreach (var d in targets)
         {

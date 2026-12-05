@@ -48,6 +48,7 @@ public partial class MainWindow
         Foot("Ứng dụng", "apps", () => { if (ViewerDev is { } d) DlgApps([d.Id], d.Id); });
         Foot("Tệp", "folder", () => { if (ViewerDev is { } d) DlgFiles(d); });
         Foot("Thông tin", "info", () => { if (ViewerDev is { } d) DlgInfo(d); });
+        Foot("HID/SDK", "keyboard", () => { if (ViewerDev is { } d) ShowHidModeMenu(MenuTargets(d)); }, "Chế độ chuột và bàn phím");
         Foot("scrcpy", "monitor", () => { if (ViewerDev is { } d) OpenScrcpy(d); }, "Mở cửa sổ scrcpy gốc");
 
         // chạm trên màn hình lớn
@@ -58,6 +59,12 @@ public partial class MainWindow
             VScreen.Focus();
             var targets = TargetsFor(d);
             e.Handled = true;
+            if (d.UseHid)
+            {
+                if (e.ChangedButton == MouseButton.Left) BeginHidCapture(d, VScreen);
+                return;
+            }
+            if (!CheckSdkGroup(targets)) return;
             if (e.ChangedButton == MouseButton.Right || e.ChangedButton == MouseButton.XButton1) { PhoneControl.Act(targets, "back"); return; }
             if (e.ChangedButton == MouseButton.Middle) { PhoneControl.Act(targets, "home"); return; }
             if (e.ChangedButton != MouseButton.Left) return;
@@ -82,7 +89,8 @@ public partial class MainWindow
             if (d == null) return;
             e.Handled = true;
             var p = VNorm(e.GetPosition(VScreen));
-            foreach (var x in TargetsFor(d)) x.ControlSession?.Scroll(p.X, p.Y, 0, Math.Clamp(e.Delta / 120f, -16, 16));
+            var targets = TargetsFor(d);
+            if (CheckSdkGroup(targets)) foreach (var x in targets) x.ControlSession?.Scroll(p.X, p.Y, 0, Math.Clamp(e.Delta / 120f, -16, 16));
         };
     }
 
@@ -104,6 +112,7 @@ public partial class MainWindow
         var d = manager.Get(id);
         if (d == null || d.Pending) return;
         if (viewerId == id) return;
+        ReleaseHidCapture();
         if (viewerId != null && manager.Get(viewerId) is { } old) { manager.ReleaseHq(old); old.IsActive = false; }
         viewerId = id;
         frameTimer.Interval = TimeSpan.FromMilliseconds(15); // màn hình lớn tới 30–60 khung/giây
@@ -122,6 +131,7 @@ public partial class MainWindow
 
     void CloseViewer()
     {
+        ReleaseHidCapture();
         if (viewerId != null && manager.Get(viewerId) is { } d) { manager.ReleaseHq(d); d.IsActive = false; }
         viewerId = null;
         frameTimer.Interval = TimeSpan.FromMilliseconds(30); // chỉ còn ô lưới (tối đa 15 khung/giây)
@@ -167,6 +177,7 @@ public partial class MainWindow
         if (d == null) return;
         VTitle.Text = $"#{d.Num:00} {d.DisplayName}";
         VSub.Text = $"{d.Model} · Android {d.Android} · {(d.Transport ?? "—").ToUpper()}{(d.Battery is int b ? $" · {b}%" : "")}";
+        VSub.Text += d.UseHid ? " · UHID (Esc: PC)" : " · SDK";
         int n = TargetsFor(d).Count;
         VSyncText.Text = T("Đồng bộ {0} máy", n);
         VSync.Visibility = n > 1 ? Visibility.Visible : Visibility.Collapsed;

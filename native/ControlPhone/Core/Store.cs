@@ -69,6 +69,8 @@ public sealed class DeviceMeta
     public bool LanReady { get; set; }
     /// <summary>Chế độ "chỉ nhập từ PC": dùng bàn phím ControlPhone (không hiện bàn phím trên điện thoại).</summary>
     public bool PcKeyboard { get; set; }
+    /// <summary>Opt-in physical mouse/keyboard via scrcpy UHID; persisted per phone.</summary>
+    public bool HidControl { get; set; }
     /// <summary>Bàn phím trước khi bật chế độ trên (để trả lại khi tắt).</summary>
     public string? PrevIme { get; set; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }

@@ -399,6 +399,7 @@ public partial class MainWindow : Window
 
     void SetSyncOff(bool off)
     {
+        ReleaseHidCapture();
         syncOff = off;
         Store.Ui.SyncOff = off; Store.SaveUi();
         if (!off && selected.Count < 2) Ui.Toast("Đồng bộ tự bật khi chọn nhóm từ 2 máy (Ctrl+click)");
@@ -666,6 +667,7 @@ public partial class MainWindow : Window
     async void OnClosing(object? sender, CancelEventArgs e)
     {
         if (closingDone) return;
+        ReleaseHidCapture();
         e.Cancel = true;
         Hide();
         frameTimer.Stop();

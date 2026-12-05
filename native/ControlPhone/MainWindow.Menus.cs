@@ -44,6 +44,7 @@ public partial class MainWindow
         })
             IconB(icon, tip, () => { var v = SelOnline(); if (v.Count > 0) PhoneControl.Act(v, act); });
         Sep();
+        TextB("HID/SDK", "keyboard", "Chế độ điều khiển cho máy đã chọn", () => ShowHidModeMenu(SelIds()));
         TextB("Văn bản", "type", "Gửi văn bản (hỗ trợ tiếng Việt)", DlgText);
         TextB("Dán", "clipboard", "Dán clipboard máy tính vào tất cả máy đang chọn (Ctrl+V)", () =>
         {
@@ -176,6 +177,7 @@ public partial class MainWindow
         Ui.ShowMenu(
         [
             new(T("Phóng to #{0}", d.Num), "maximize", () => OpenViewer(d.Id)),
+            new($"Chế độ điều khiển: {(d.UseHid ? "UHID" : "SDK")}  ▸", "keyboard", () => Dispatcher.BeginInvoke(() => ShowHidModeMenu(ids))),
             new(T("Cài APK") + n + "…", "package", () => PickApks(ids)),
             new(T("Nhập tệp vào máy") + n + "…", "upload", () => DlgPush(null, ids)),
             new("Xuất tệp ra máy tính…", "download", () => DlgFiles(d)),
