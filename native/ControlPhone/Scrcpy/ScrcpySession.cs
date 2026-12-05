@@ -377,6 +377,9 @@ public sealed class ScrcpySession : IDisposable
             }
         }
         catch { /* đóng */ }
+        // Control socket EOF is not a working session, even if its video is still alive.
+        // In particular, Android may reject /dev/uhid and terminate the controller.
+        Close("control đóng");
     }
 
     /// <summary>

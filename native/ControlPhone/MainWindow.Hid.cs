@@ -21,7 +21,8 @@ public partial class MainWindow
     {
         public required FrameworkElement Box;
         public required List<(PhoneDevice Device, ScrcpySession Session)> Targets;
-        public required HidPoint Center, Original;
+        public required HidPoint Center;
+        public required HidPoint Original;
         public Cursor? PreviousCursor;
         public byte Buttons;
         public bool IgnoreInitialUp = true;
@@ -78,7 +79,9 @@ public partial class MainWindow
     bool CheckSdkGroup(List<PhoneDevice> targets)
     {
         if (!targets.Any(d => d.UseHid)) return true;
-        Ui.Toast("Nhóm đang trộn SDK và UHID. Chọn cùng chế độ điều khiển cho cả nhóm hoặc tắt đồng bộ (F3).", "err", 5000);
+        Ui.Toast(targets.All(d => d.UseHid)
+            ? "UHID: click màn hình để giữ chuột trước khi điều khiển."
+            : "Nhóm đang trộn SDK và UHID. Chọn cùng chế độ cho cả nhóm hoặc tắt đồng bộ (F3).", "err", 5000);
         return false;
     }
 

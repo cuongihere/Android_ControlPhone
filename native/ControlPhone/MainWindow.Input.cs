@@ -423,7 +423,7 @@ public partial class MainWindow
     void PasteToPhones(List<PhoneDevice> targets, string text, bool enter = false)
     {
         if (string.IsNullOrEmpty(text)) { Ui.Toast("Clipboard máy tính đang trống (chỉ dán được văn bản)", "err"); return; }
-        if (!CheckSdkGroup(targets)) { Ui.Toast("UHID: click màn hình để giữ chuột rồi dùng Ctrl+V (clipboard).", "err", 4500); return; }
+        if (targets.Any(d => d.UseHid)) { Ui.Toast("UHID: click màn hình để giữ chuột rồi dùng Ctrl+V (clipboard). Nếu nhóm trộn SDK/UHID, chọn cùng chế độ.", "err", 5000); return; }
         FlushText();
         foreach (var d in targets)
         {
