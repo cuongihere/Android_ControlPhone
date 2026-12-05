@@ -29,8 +29,8 @@ public static class PhoneControl
                 case "quick": s.Send(ControlMessages.Empty(ControlMessages.ExpandSettingsPanel)); break;
                 case "collapse": s.Send(ControlMessages.Empty(ControlMessages.CollapsePanels)); break;
                 case "rotate": s.Send(ControlMessages.Empty(ControlMessages.RotateDevice)); break;
-                case "screenoff": s.Send(ControlMessages.DisplayPower(false)); break;
-                case "screenon": s.Send(ControlMessages.DisplayPower(true)); break;
+                case "screenoff": d.RequestDisplayPower?.Invoke(false); break;
+                case "screenon": d.RequestDisplayPower?.Invoke(true); break;
                 case "copy": s.Send(ControlMessages.GetClipboardMsg(1)); break;
                 case "getclip": s.Send(ControlMessages.GetClipboardMsg(0)); break;
                 case "unlock": _ = UnlockAsync(s); break;

@@ -663,15 +663,18 @@ public partial class MainWindow : Window
     }
 
     // ---------------- thoát ----------------
-    bool closingDone;
+    bool closingDone, closingInProgress;
     async void OnClosing(object? sender, CancelEventArgs e)
     {
         if (closingDone) return;
-        ReleaseHidCapture();
         e.Cancel = true;
+        if (closingInProgress) return;
+        closingInProgress = true;
+        ReleaseHidCapture();
         Hide();
         frameTimer.Stop();
         if (viewerId != null && manager.Get(viewerId) is { } vd) manager.ReleaseHq(vd);
+        await manager.RestoreDisplaySettingsAsync();
         manager.Dispose();
         // mặc định GIỮ adb server chạy khi thoát: chương trình khác (script, Xiaowei…) đang dùng các kết nối đó.
         // Chỉ tắt khi người dùng bật hẳn trong Cài đặt (và không có cửa sổ scrcpy / chương trình nào khác đang dùng adb).

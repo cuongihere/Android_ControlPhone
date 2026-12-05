@@ -46,3 +46,14 @@ Dành cho Xiaomi/Redmi/POCO hoặc máy chặn điều khiển SDK khi chỉ b�
 - Chọn layout bàn phím vật lý trong Android cho đúng với PC. Trong UHID, ưu tiên thao tác trực tiếp và Ctrl+V khi đang giữ chuột; các nút SDK (Home/Back/Power, gửi văn bản ngoài capture...) không được thay thế hoàn toàn bằng HID.
 - Mỗi capture tạo và huỷ hai thiết bị HID trên chính control socket; khi mất focus, mất phiên, đổi chế độ hoặc thoát app, gửi trạng thái nhả phím/chuột rồi huỷ. Nếu hai con trỏ Android bắt đầu ở vị trí khác nhau hoặc có gia tốc khác nhau, thao tác tương đối có thể lệch — căn chỉnh trước khi đồng bộ.
 - Kiểm thử gói tin không cần điện thoại: sau khi chuẩn bị vendor/scrcpy, chạy từ thư mục gốc: dotnet run --project native/CoreTest/CoreTest.csproj -c Release -- hidunit.
+
+
+## Tắt panel nhưng giữ Android thức (2.2.7)
+
+- Khi bật tùy chọn tự tắt màn hình thật hoặc bấm nút tắt panel, ControlPhone sao lưu và kiểm tra hai thiết lập nguồn của Android trước: stay_on_while_plugged_in (AC/USB/Wireless) và screen_off_timeout (thời gian chờ dài trong phiên, cả USB lẫn Wi-Fi). Chỉ sau khi đọc lại thành công và Android báo Awake mới gửi SET_DISPLAY_POWER(false) trên scrcpy.
+- Không gửi POWER/SLEEP để tắt panel. Không đổi PIN, mật khẩu, khóa màn hình hay chính sách quản trị thiết bị. Nếu Android đã khóa, cần mở khóa hợp lệ trước.
+- Nếu ROM không áp dụng thiết lập, báo ngủ/khóa sau khi tắt panel hoặc không duy trì Awake, app yêu cầu bật lại panel và tạm ngừng tự blank máy đó; người dùng có thể thử lại bằng nút tắt panel. Có kiểm tra ngay sau lệnh và trong chu kỳ đọc thông tin máy (20 giây).
+- Lưu bản sao tại data/screen-guard/ theo từng điện thoại (không đưa lên Git). Khôi phục các thiết lập còn thuộc quyền phiên khi bật lại panel/thoát app; máy đã mất ADB thì giữ bản sao để khôi phục khi kết nối lại và không yêu cầu blank. Nếu tiếp tục blank, dùng lại bản sao ban đầu, không ghi đè. Không thay đổi cài đặt khác.
+- Kiểm tra ở hộp Thông tin: trạng thái màn hình vật lý, Awake/Sleep và giữ máy thức. Nhật ký lỗi: data/logs/screen-guard.log.
+- Kiểm thử parser/policy không cần thiết bị: dotnet run --project native/CoreTest/CoreTest.csproj -c Release -- screenunit.
+- Tùy MIUI/HyperOS hoặc chính sách nguồn, không thể đảm bảo ROM luôn cho tắt riêng panel; ưu tiên giữ kết nối và hiển thị cảnh báo hơn là cố tắt/khóa.

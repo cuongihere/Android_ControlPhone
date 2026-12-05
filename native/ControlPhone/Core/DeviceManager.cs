@@ -12,7 +12,7 @@ namespace ControlPhone.Core;
 /// Quản lý thiết bị (chuyển từ server/devices.js). Mọi trạng thái được xử lý trên luồng giao diện
 /// (các lệnh adb chạy bất đồng bộ); gói video đi thẳng từ luồng đọc của từng máy vào bộ giải mã.
 /// </summary>
-public sealed class DeviceManager : IDisposable
+public sealed partial class DeviceManager : IDisposable
 {
     readonly Dispatcher ui;
     readonly CancellationTokenSource cts = new();
@@ -59,7 +59,7 @@ public sealed class DeviceManager : IDisposable
         infoTimer.Start(); wifiTimer.Start();
     }
 
-    void Add(PhoneDevice d) { byId[d.Id] = d; Devices.Add(d); ListChanged?.Invoke(); }
+    void Add(PhoneDevice d) { d.RequestDisplayPower = on => SetPhysicalDisplay(d, on); byId[d.Id] = d; Devices.Add(d); ListChanged?.Invoke(); }
     void Remove(PhoneDevice d) { if (byId.TryGetValue(d.Id, out var x) && x == d) byId.Remove(d.Id); Devices.Remove(d); ListChanged?.Invoke(); }
     void Changed(PhoneDevice d) { d.Changed(); ListChanged?.Invoke(); }
 
@@ -611,9 +611,7 @@ public sealed class DeviceManager : IDisposable
             else if (d.AutoBootTarget) d.AutoBootOk = true;
             // chế độ "chỉ nhập từ PC": bàn phím có thể bị đổi khi máy khởi động lại → chọn lại
             if (meta.PcKeyboard) _ = Task.Run(async () => { try { await PcKeyboard.EnsureAsync(addr); } catch { } });
-            // tắt màn hình thật khi kết nối → máy phải thức khi cắm sạc (thay cho stay_awake của scrcpy); chỉ đổi khi đang tắt
-            if (Store.Settings.ScreenOffOnConnect)
-                _ = Task.Run(async () => { try { await AdbClient.ShellAsync(addr, "[ \"$(settings get global stay_on_while_plugged_in)\" = 0 ] && settings put global stay_on_while_plugged_in 7; true", 10000); } catch { } });
+            // ScreenWakeGuard owns the wake/timeout settings and verifies them before blanking.
             ChooseTransport(d);
             RefreshInfo(d);
             Changed(d);
@@ -816,7 +814,7 @@ public sealed class DeviceManager : IDisposable
         {
             // KHÔNG dùng stay_awake của scrcpy: nó bắt bước dọn dẹp (CleanUp) của server đọc/ghi cài đặt qua API ẩn — ngay sau
             // khi máy khởi động lại API đó chưa sẵn sàng → server chết (NullPointerException) → máy vừa reboot không vào được.
-            // Giữ máy thức bằng lệnh settings thường (EnsureStayOn) thay thế.
+            // ScreenWakeGuard quản lý hai thiết lập giữ thức theo thiết bị, không theo từng phiên hình.
             MaxSize = s.ThumbMaxSize, BitRate = s.ThumbBitRate, MaxFps = s.ThumbFps, PowerOn = s.PowerOnConnect,
             StayAwake = false, Video = ThumbWantsVideo(d), Encoder = GridEncoder(d), PreferHardware = PreferHw(d), CodecOptions = !d.NoCodecOptions,
         };
@@ -876,8 +874,8 @@ public sealed class DeviceManager : IDisposable
                     StartWatch(d);
                     Changed(d);
                 });
-                // mặc định tắt màn hình thật của điện thoại (vẫn truyền hình về máy tính); thoát app màn hình tự bật lại
-                if (Store.Settings.ScreenOffOnConnect) { await Task.Delay(600); sess.Send(ControlMessages.DisplayPower(false)); }
+                // Apply the screen policy on the UI dispatcher, serialized per phone.
+                await ui.InvokeAsync(() => { if (d.Thumb == sess && !stopping) _ = ApplyScreenPolicyAsync(d, sess); });
             }
             catch (OperationCanceledException) { sess.Dispose(); }
             catch (Exception e)
@@ -1212,6 +1210,8 @@ public sealed class DeviceManager : IDisposable
         if (Interlocked.Exchange(ref d.InfoBusy, 1) == 1) return;
         var addr = d.ActiveAddr;
         if (addr == null || IsRecovery(d)) { d.InfoBusy = 0; return; } // recovery không có dumpsys
+        bool watchBlank = d.ScreenBlankActive;
+        string powerCommand = watchBlank ? ScreenWakeGuard.PowerCommand : "dumpsys power | grep -E 'mWakefulness=|Display Power: state='";
         _ = Task.Run(async () =>
         {
             try
@@ -1220,7 +1220,7 @@ public sealed class DeviceManager : IDisposable
                 string o;
                 try
                 {
-                    o = await AdbClient.ShellAsync(addr, "dumpsys battery | grep -E '^  (level|AC powered|USB powered|Wireless powered|temperature):'; ip -f inet addr show wlan0 2>/dev/null | grep -m1 inet; dumpsys power | grep -m1 -E 'mWakefulness='", 10000, cts.Token);
+                    o = await AdbClient.ShellAsync(addr, "dumpsys battery | grep -E '^  (level|AC powered|USB powered|Wireless powered|temperature):'; ip -f inet addr show wlan0 2>/dev/null | grep -m1 inet; " + powerCommand, 15000, cts.Token);
                 }
                 finally { infoLimiter.Release(); }
                 string? M(string re) { var m = Regex.Match(o, re); return m.Success ? m.Groups[1].Value : null; }
@@ -1234,7 +1234,10 @@ public sealed class DeviceManager : IDisposable
                     d.Ip = M(@"inet\s+(\d+\.\d+\.\d+\.\d+)") ?? "";
                     // IP đổi (DHCP): cập nhật địa chỉ xwdb đã nhớ
                     if (d.Ip != "" && Store.State.Devices.TryGetValue(d.Id, out var mx) && mx.Xwdb != null && mx.Xwdb != d.Ip + ":15555") { mx.Xwdb = d.Ip + ":15555"; Store.Save(); }
-                    d.ScreenOn = wake != null ? wake == "Awake" : null;
+                    d.DeviceAwake = wake != null ? wake == "Awake" : null;
+                    var panel = ScreenWakeGuard.PanelState(o);
+                    d.ScreenOn = panel != null ? panel.Equals("ON", StringComparison.OrdinalIgnoreCase) : null;
+                    if (watchBlank) CheckBlankHealth(d, addr, o);
                     Changed(d);
                 });
             }
@@ -1301,6 +1304,7 @@ public sealed class DeviceManager : IDisposable
 
     public void Dispose()
     {
+        screenShutdown = true;
         stopping = true;
         infoTimer?.Stop(); wifiTimer?.Stop();
         cts.Cancel();

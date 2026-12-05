@@ -37,6 +37,26 @@ if (args.Contains("hidunit"))
     return fail == 0 ? 0 : 1;
 }
 
+// Screen guard policy parser: no Android device or writes needed.
+if (args.Contains("screenunit"))
+{
+    const string awake = "mWakefulness=Awake\nmStayOn=true\nmScreenOffTimeoutSetting=2147483647\nmMaximumScreenOffTimeoutFromDeviceAdmin=2147483647 (enforced=false)\nshowing=false";
+    Check(ScreenWakeGuard.UnsafeReason(awake, true) == null, "Allow panel blank when Android stays awake");
+    Check(ScreenWakeGuard.UnsafeReason(awake.Replace("mWakefulness=Awake", "mWakefulness=Asleep"), true) != null, "Reject sleeping Android");
+    Check(ScreenWakeGuard.UnsafeReason(awake.Replace("showing=false", "showing=true"), true) != null, "Do not blank an already locked Android");
+    Check(ScreenWakeGuard.UnsafeReason(awake.Replace("mStayOn=true", "mStayOn=false"), true) == null, "Unplugged Wi-Fi uses long timeout");
+    Check(ScreenWakeGuard.UnsafeReason(awake.Replace("mStayOn=true", "mStayOn=false").Replace("mScreenOffTimeoutSetting=2147483647", "mScreenOffTimeoutSetting=30000"), true) != null, "Reject a ROM-clamped timeout when unplugged");
+    Check(ScreenWakeGuard.UnsafeReason(awake.Replace("2147483647 (enforced=false)", "30000 (enforced=true)"), true) != null, "Respect managed device timeout");
+    Check(ScreenWakeGuard.ParseSettings("CP_STAY=0\r\nCP_TIMEOUT=30000\r\n") == ("0", "30000"), "Parse settings readback");
+    Check(ScreenWakeGuard.ParseSettings("CP_STAY=null\nCP_TIMEOUT=null\n") == ("null", "null"), "Preserve absent settings for restoration");
+    Check(ScreenWakeGuard.PanelState("Display Power: state=OFF") == "OFF" && ScreenWakeGuard.AwakeState(awake) == "Awake", "Panel off and OS awake are distinct");
+    bool invalid = false;
+    try { ScreenWakeGuard.ParseSettings("CP_STAY=error\nCP_TIMEOUT=30000"); } catch (IOException) { invalid = true; }
+    Check(invalid, "Fail closed on unreadable Android settings");
+    Console.WriteLine($"{pass} passed, {fail} failed");
+    return fail == 0 ? 0 : 1;
+}
+
 var tmp = Path.Combine(Path.GetTempPath(), "cp-coretest");
 Directory.CreateDirectory(tmp);
 // KHÔNG BAO GIỜ dùng dữ liệu thật của người dùng: chép data/*.json sang thư mục tạm và trỏ Store vào đó

@@ -316,7 +316,9 @@ public partial class MainWindow
                 ("Kết nối", string.Join("\n", dev.Transports.Select(t => t.Value.ToUpper() + ": " + t.Key))),
                 ("Đang dùng", dev.Transport != null ? dev.Transport.ToUpper() + " · " + dev.Serial : "—"), ("IP WiFi", dev.Ip != "" ? dev.Ip : "—"),
                 ("Pin", dev.Battery is int b ? $"{b}%{(dev.Charging ? " " + T("(đang sạc)") : "")}{(dev.Temp is double t ? $" · {t}°C" : "")}" : "—"),
-                ("Màn hình", dev.ScreenOn == null ? "—" : T(dev.ScreenOn == true ? "Đang bật" : "Đang tắt")), ("Root", T(dev.Root ? "Có" : "Không")),
+                ("Màn hình vật lý", dev.ScreenOn == null ? "—" : T(dev.ScreenOn == true ? "Đang bật" : "Đang tắt")),
+                ("Android", dev.DeviceAwake == null ? "—" : dev.DeviceAwake == true ? "Awake" : "Sleep/Doze"),
+                ("Giữ máy thức", dev.ScreenGuardStatus == "" ? "—" : dev.ScreenGuardStatus), ("Root", T(dev.Root ? "Có" : "Không")),
                 ("Luồng lưới", dev.VideoW > 0 ? $"{dev.VideoW}×{dev.VideoH}" : "—"), ("Nhóm", dev.Groups.Count > 0 ? string.Join(", ", dev.Groups) : "—"),
                 ("Trạng thái", dev.Status + (dev.Error != "" ? " — " + T(dev.Error) : "")),
             ];
@@ -446,7 +448,7 @@ public partial class MainWindow
         var dataRow = new DockPanel(); DockPanel.SetDock(importBtn, Dock.Right); dataRow.Children.Add(importBtn); dataRow.Children.Add(dataPath);
         d.Body.Children.Add(d.Field("Thư mục dữ liệu (số thứ tự, tên, nhóm máy)", dataRow));
         var swEnc = d.AddCheck("Lưới dùng bộ mã hoá phần mềm trên điện thoại (mặc định: bộ mã hoá phần cứng, tự chọn theo danh sách encoder của máy)", s.SoftwareEncoder);
-        var screenOff = d.AddCheck("Tự tắt màn hình điện thoại khi kết nối (vẫn xem & điều khiển được, tiết kiệm pin — thoát app màn hình tự bật lại)", s.ScreenOffOnConnect);
+        var screenOff = d.AddCheck("Tắt màn hình vật lý nhưng giữ Android thức khi kết nối (tự giữ màn hình bật nếu ROM không hỗ trợ)", s.ScreenOffOnConnect);
         var powerOn = d.AddCheck("Đánh thức điện thoại khi kết nối", s.PowerOnConnect);
         var autoWifi = d.AddCheck("Tự kết nối lại các máy WiFi đã từng kết nối", s.AutoReconnectWifi);
         var stopAdb = d.AddCheck("Tắt ADB khi thoát ControlPhone (mặc định tắt: adb vẫn chạy cho các chương trình khác đang dùng điện thoại)", s.KillAdbOnExit);
@@ -480,7 +482,9 @@ public partial class MainWindow
             s.PreferTransport = (string)((ComboBoxItem)pref.SelectedItem).Tag;
             s.MaxParallelStart = I(mps, 6, 1, 30); s.MaxParallelJobs = I(mpj, 10, 1, 50);
             s.ScreenshotDir = shotDir.Text.Trim() != "" ? shotDir.Text.Trim() : s.ScreenshotDir;
+            bool screenPrefChanged = s.ScreenOffOnConnect != (screenOff.IsChecked == true);
             s.ScreenOffOnConnect = screenOff.IsChecked == true; s.PowerOnConnect = powerOn.IsChecked == true;
+            if (screenPrefChanged) manager.ResetScreenBlankOverrides();
             s.AutoReconnectWifi = autoWifi.IsChecked == true; s.KillAdbOnExit = stopAdb.IsChecked == true; s.AutoPersistKey = autoKey.IsChecked == true;
             s.SoftwareEncoder = swEnc.IsChecked == true;
             s.FocusViewer = focus.IsChecked == true;
